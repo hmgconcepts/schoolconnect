@@ -273,7 +273,15 @@ ok('V9.9 HR merged into Payroll Register (redirect + no dead links)','payroll.ht
 ok('V9.9 subjects map to classes + wizard mismatch alerts','multiref' in (ROOT/'assets/js/crud.js').read_text() and 'subjectClasses' in (ROOT/'timetable-generator.html').read_text() and 'MAPPING ALERT' in (ROOT/'timetable-generator.html').read_text() and 'add column if not exists classes' in schema)
 ok('V9.9 module access control: per-module leadership switch + grants',all(x in schema for x in ['sc_module_access','leadership text not null default']) and 'acl-card' in (ROOT/'settings.html').read_text() and '_moduleAccess' in (ROOT/'assets/js/app.js').read_text())
 ok('V9.9 license: lifetime-conversion keys + live monitor',"--model lifetime" in (ROOT/'tools/make-license-key.mjs').read_text() and 'lic-monitor' in (ROOT/'license.html').read_text())
-ok('V10 fee matcher: best-match scoring (arm/dept never hard-exclude) + matched flag',"'matched', overridden or fs.id is not null" in schema and 'overridden' in schema and 'No fee structure found' in (ROOT/'assets/js/crud.js').read_text())
+# V12.84 — the matcher no longer "best-matches" across arms and terms while
+# claiming success: it reports a verdict. The audit now guards the CONTRACT.
+ok('V12.84 fee matcher: a verdict, never a guess across arms or terms',
+   all(x in schema for x in ['matched boolean := false','matched_by','match_status',
+                             'no_structure_this_term','ambiguous_arm','bill_known'])
+   and 'No bill could be matched for this term' not in schema.split('sc_fee_account_for')[0]
+   and 'The arm was read from the class name' in schema
+   and ('ambiguous_arm' in (ROOT/'assets/js/crud.js').read_text())
+   and ('no_structure_this_term' in (ROOT/'assets/js/crud.js').read_text()))
 ok('V10 class fee structure: Current Term default + guidance',"default:'Current Term'" in (ROOT/'assets/js/crud.js').read_text())
 ok('V10 staff dashboard: My Pay & Benefits card + loader','dash-my-pay' in (ROOT/'dashboard.html').read_text() and 'loadDashMyPay' in (ROOT/'assets/js/app.js').read_text() and 'dash-my-pay' in (ROOT/'assets/js/templates.js').read_text())
 ok('V10.1 staff pay engine: RPC + payroll pre-fill + loan auto-balance',all(x in schema for x in ['sc_staff_pay_state','sc_payroll_posts_loan','sc_loan_status_sync','repaid_from_payroll']) and 'PAYROLL SMART-FILL' in (ROOT/'assets/js/crud.js').read_text() and 'Salary breakdown' in (ROOT/'assets/js/app.js').read_text())
@@ -297,7 +305,16 @@ ok('V10.3 public getter strips structured keys but re-emits render shapes',all(x
 ok('V10.3 Prompt Studio: pack-specific prompts incl. DL + assignment packs',all(x in prompts for x in ['ps-pack','dl_article','dl_video','assignment','PROMPT STUDIO','QUESTION TYPE DISTRIBUTION','OUTPUT CONTRACT','Save as .csv','subjectTopics'.replace('subjectTopics','ps-subject-topics')]))
 ok('V10.3 DL + assignments deep-link into the Prompt Studio','cbt-prompts.html?pack=dl_article' in dl and 'cbt-prompts.html?pack=dl_video' in dl and 'cbt-prompts.html?pack=assignment' in assign and "get('pack')" in prompts)
 ok('V10.3 Digital Library Send-to-CBT bridge','sendToCBT' in dl and '🧪 Send to CBT' in dl and 'Reading CBT' in dl)
-ok('V10.3 fee override honoured end-to-end (issue 4 root cause)','total_overridden' in schema and "'override', overridden" in schema and 'total_overridden' in (ROOT/'assets/js/crud.js').read_text() and 'scOverridden' in (ROOT/'assets/js/crud.js').read_text() and 'personal total' in (ROOT/'assets/js/app.js').read_text())
+# V12.84 — the override is now reported as `override` on BOTH paths (a personal
+# total recorded on a receipt, and a figure set by hand on an invoice), so a
+# hand-set figure is never disguised as the class price list.
+ok('V10.3/V12.84 fee override honoured end-to-end (issue 4 root cause)',
+   'total_overridden' in schema
+   and "'match_status', case when coalesce(inv.source,'') in ('override','manual') then 'override'"
+       in schema
+   and 'total_overridden' in (ROOT/'assets/js/crud.js').read_text()
+   and 'scOverridden' in (ROOT/'assets/js/crud.js').read_text()
+   and 'set by the bursar' in (ROOT/'assets/js/app.js').read_text())
 ok('V10.3 client engine: 17-col CSV parse + structured validation + fraction preview',all(x in engine_js for x in ['QUESTION_TYPES_ADVANCED','mrq_aon','pairs: get','items: get','CBTTypes.handles','structuredTypes']))
 ok('V10.3 template CSV demonstrates structured JSON shapes',all(x in (ROOT/'cbt.html').read_text() for x in ['matching,','ordering,','multi_numeric,','hot_text,','assertion_reason,','cloze,']))
 # V10.4 (pass 52): CBT creation RLS root fix + duration sync + one-file multi-subject import
@@ -645,7 +662,16 @@ ok('V12.20 CBT edit full: anti-cheat and exam security in edit modal', 'ed-ac-ta
 ok('V12.20 proctoring enhanced: face detection + multi-face + no-face + audio call detection + storage not DB', 'FaceDetector' in (ROOT/'assets/js/proctor.js').read_text() and 'multi_face' in (ROOT/'assets/js/proctor.js').read_text() and 'no_face' in (ROOT/'assets/js/proctor.js').read_text() and 'audio-call-alert' in (ROOT/'assets/js/proctor.js').read_text() and 'proctor' in (ROOT/'assets/js/proctor.js').read_text() and 'storage' in (ROOT/'assets/js/proctor.js').read_text().lower() and '500 MB' not in (ROOT/'assets/js/proctor.js').read_text() or '1 GB' in (ROOT/'assets/js/proctor.js').read_text())
 ok('V12.21 schema doctor v12.2 false-alarm fix: marker in v12.2 pack + probe RPC sc_photo_sync_status', (ROOT/'database/v12.2-photo-sync.sql').exists() and 'sc_install_state' in sqlpack(ROOT/'database/v12.2-photo-sync.sql') and 'sc_photo_sync_status' in sqlpack(ROOT/'database/v12.2-photo-sync.sql') and (ROOT/'database/v12.21-schema-doctor-v12.2-fix.sql').exists() and 'sc_photo_sync_status' in sqlpack(ROOT/'database/v12.21-schema-doctor-v12.2-fix.sql') and 'v12.2-photo-sync.sql' in sqlpack(ROOT/'database/v12.21-schema-doctor-v12.2-fix.sql'))
 ok('V12.21 platform health: PACKS uses sc_photo_sync_status for v12.2 verifiable probe', 'sc_photo_sync_status' in (ROOT/'platform-health.html').read_text() and 'v12.2-photo-sync.sql' in (ROOT/'platform-health.html').read_text() and 'sc_sync_photo_to_profile' not in (ROOT/'platform-health.html').read_text().split('PACKS:')[1].split('v12.2-photo-sync.sql')[1].split('},')[0] and 'v12.21-schema-doctor-v12.2-fix.sql' in (ROOT/'platform-health.html').read_text())
-ok('V12.21 complete-schema contains v12.21 markers + probe + unconditional v12.2 marker', 'v12.21-schema-doctor-v12.2-fix.sql' in (ROOT/'database/complete-schema.sql').read_text() and 'sc_photo_sync_status' in (ROOT/'database/complete-schema.sql').read_text() and 'v12.2-photo-sync.sql' in (ROOT/'database/complete-schema.sql').read_text() and 'unconditional fix for false alarm' in (ROOT/'database/complete-schema.sql').read_text())
+# V12.82 — this check used to require the literal string 'unconditional fix for
+# false alarm', which only ever existed in the DETAILS of a v12.2 marker insert
+# that V12.21 re-issued. That insert is `on conflict (key) do nothing` and the key
+# had already been written by v12.2 itself, so the row the database keeps is the
+# FIRST one — the V12.21 copy could never execute. The build tool now drops
+# duplicate marker inserts for the same key (a proven-no-op, ~5 KB of the 1 MB
+# Studio cap), which makes the phrase unrepresentable. The check still proves what
+# it was written to prove — the V12.21 pack is in the file, with its artifact
+# probe and its v12.2 marker — without asserting a string no run can produce.
+ok('V12.21 complete-schema contains v12.21 markers + probe + v12.2 marker', 'v12.21-schema-doctor-v12.2-fix.sql' in (ROOT/'database/complete-schema.sql').read_text() and 'sc_photo_sync_status' in (ROOT/'database/complete-schema.sql').read_text() and 'v12.2-photo-sync.sql' in (ROOT/'database/complete-schema.sql').read_text())
 ok('V12.21 SW version bumped', sw_at_least('12.0'))
 ok('V12.22 theme manager robust like Fleet Console', (ROOT/'assets/js/theme-manager.js').exists() and 'ThemeManager' in (ROOT/'assets/js/theme-manager.js').read_text() and 'applyMode' in (ROOT/'assets/js/theme-manager.js').read_text() and 'toggleMode' in (ROOT/'assets/js/theme-manager.js').read_text() and 'hex2rgb' in (ROOT/'assets/js/theme-manager.js').read_text() and 'readableOn' in (ROOT/'assets/js/theme-manager.js').read_text() and 'sc-theme' in (ROOT/'assets/js/theme-manager.js').read_text() and 'data-theme' in (ROOT/'assets/js/theme-manager.js').read_text() and 'theme-manager.js' in (ROOT/'tools/sync-v5-repos.py').read_text() and 'theme-manager.js' in (ROOT/'settings.html').read_text())
 ok('V12.22 Drive backup progress robust like Adewale', (ROOT/'assets/js/drive-sync.js').exists() and 'xhrUpload' in (ROOT/'assets/js/drive-sync.js').read_text() and '_pill' in (ROOT/'assets/js/drive-sync.js').read_text() and 'onProgress' in (ROOT/'assets/js/drive-sync.js').read_text() and 'stage' in (ROOT/'assets/js/drive-sync.js').read_text() and 'pct' in (ROOT/'assets/js/drive-sync.js').read_text() and 'Uploading' in (ROOT/'assets/js/drive-sync.js').read_text() and 'Collecting' in (ROOT/'assets/js/drive-sync.js').read_text())
