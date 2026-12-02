@@ -68,11 +68,19 @@ await db.exec(`
 
 /* ---------------------------------------------------------------- 1 & 2 ---- */
 console.log('\n=== 1. saving a prep exam schedules its sitting ===');
+/* V12.82 — the sitting must be in the FUTURE for this suite to mean what it says.
+   The fixture used to carry a hard-coded 2026-11-20; once that day passed, the
+   "a future paper reads upcoming" assertion started failing on a calendar, not on
+   a bug. The clock times are unchanged (18:30Z opens, 20:00Z closes = 19:30–21:00
+   Lagos), only the day is now always two days ahead. */
+const FUTURE_D = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+const FUTURE_D1 = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
+
 const mk = async (code, extra = '') => (await db.query(`
   insert into public.cbt_exams(code,title,subject,class,term,session,assessment_type,exam_mode,
     start_at,close_at,duration,duration_min,is_open,venue,teacher_id)
   values ('${code}','${code} trial','Mathematics','SSS 1','First Term','2026/2027','prep','open',
-    '2026-11-20 18:30:00+00','2026-11-20 20:00:00+00',45,45,true,'Main Hall','${STAFF_U}')
+    '${FUTURE_D} 18:30:00+00','${FUTURE_D} 20:00:00+00',45,45,true,'Main Hall','${STAFF_U}')
   ${extra} returning id`)).rows;
 
 const ex1 = (await mk('PREP001'))[0].id;
@@ -80,7 +88,7 @@ let rows = await q(`select * from public.exam_timetable where exam_id = $1`, [ex
 ok(rows.length === 1, 'one sitting appears in exam_timetable, written by the exam itself', rows.length);
 const r1 = rows[0] || {};
 ok(r1.class === 'SSS 1', 'the sitting carries the class', r1.class);
-ok(ymd(r1.exam_date) === '2026-11-20', 'the sitting carries the date', r1.exam_date);
+ok(ymd(r1.exam_date) === FUTURE_D, 'the sitting carries the date', [r1.exam_date, FUTURE_D]);
 ok(r1.start_time === '19:30', "the start time is the SCHOOL's clock (18:30 UTC = 19:30 Lagos)", r1.start_time);
 /* V12.81 — the row must end when the paper really ends. A tutor's closing time
    wins; the paper's length is the fallback. This fixture sets a closing time of
@@ -94,10 +102,10 @@ ok(r1.term === 'First Term' && r1.session === '2026/2027', 'term and session are
 ok(/PREP001/.test(r1.notes || ''), 'the note carries the exam code a learner needs', r1.notes);
 
 console.log('\n=== 2. re-saving moves the sitting, never duplicates it ===');
-await db.exec(`update public.cbt_exams set start_at='2026-11-21 07:00:00+00', venue='Hall B' where id='${ex1}'`);
+await db.exec(`update public.cbt_exams set start_at='${FUTURE_D1} 07:00:00+00', venue='Hall B' where id='${ex1}'`);
 rows = await q(`select * from public.exam_timetable where exam_id = $1`, [ex1]);
 ok(rows.length === 1, 'still exactly one sitting after an edit', rows.length);
-ok(ymd(rows[0].exam_date) === '2026-11-21' && rows[0].start_time === '08:00',
+ok(ymd(rows[0].exam_date) === FUTURE_D1 && rows[0].start_time === '08:00',
    'the sitting moved to the new date and time', [rows[0].exam_date, rows[0].start_time]);
 ok(rows[0].venue === 'Hall B', 'the venue moved with it', rows[0].venue);
 

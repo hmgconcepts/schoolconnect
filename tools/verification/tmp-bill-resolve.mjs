@@ -55,7 +55,15 @@ ok(num(b.bill) === 35100, 'NO period flagged current → still 35,100', b.bill);
 
 await db.exec(`insert into academic_periods(term,session,is_current) values('Second Term','2026/2027',true);`);
 b = await billOf(STU);
-ok(num(b.bill) === 35100, 'is_current points at a DIFFERENT term → still 35,100', b.bill);
+/* V12.84 — THIS ASSERTION WAS THE BUG, WRITTEN DOWN.
+   The current term is Second Term; the only price list published is First
+   Term's 35,100. Charging it to Second Term is how a learner came to owe a
+   figure their class never published for their term. The bill is now unknown,
+   and the First Term figure travels as an OPTION that is never charged. */
+ok(num(b.bill) === 0, 'is_current points at a DIFFERENT term → nothing is charged', b.bill);
+ok(b.match_status === 'no_structure_this_term', 'and the reason is stated, not papered over', b.match_status);
+ok(b.bill_known === false, 'bill_known=false, so no screen may print 0.00 as a bill', b.bill_known);
+ok(b.fallback && num(b.fallback.bill) === 35100, 'the First Term figure is offered as a fallback', b.fallback);
 
 console.log('\n=== 3. the resolver reports how it decided ===');
 let tr = await call('sc_term_resolve', `null,null`);
@@ -94,12 +102,16 @@ ok(l.has_arrears === true, 'and the flag flips on', l.has_arrears);
 ok(num(l.total_due) === 47100, 'total outstanding = 35,100 + 12,000 = 47,100', l.total_due);
 ok(num(l.bill) === 35100, 'the term bill itself is unchanged at 35,100', l.bill);
 
-console.log('\n=== 6. the structure ladder falls back sensibly and says which rung ===');
+console.log('\n=== 6. the ladder never climbs into another term ===');
 await db.exec(`insert into academic_periods(term,session,is_current) values('Third Term','2026/2027',true);`);
 b = await billOf(STU);
-ok(num(b.bill) === 35100, 'a term with no structure of its own falls back to the class fee', b.bill);
-ok(b.matched_by === 'session_other_term', 'and reports it used another term in the same session', b.matched_by);
-ok(String(b.match_note).length > 10, 'with an explanation the bursar can act on', b.match_note);
+/* V12.84 — see the note at the top of section 2: a term with no price list is
+   unknown, never another term's figure. */
+ok(num(b.bill) === 0, 'a term with no structure of its own is NOT charged the class fee', b.bill);
+ok(b.match_status === 'no_structure_this_term', 'it is reported as no_structure_this_term', b.match_status);
+ok(b.matched_by === null, 'and matched_by names no rung, because no rung matched', b.matched_by);
+ok(b.fallback && num(b.fallback.bill) === 35100, 'the earlier published figure is offered, not charged', b.fallback);
+ok(/NOT this term/i.test(String(b.match_note)), 'with an explanation the bursar can act on', b.match_note);
 
 console.log('\n=== 7. a class with no fee is "unbilled", never silently ₦0 ===');
 await db.exec(`insert into students(id,full_name,class,admission_no,status,created_at)

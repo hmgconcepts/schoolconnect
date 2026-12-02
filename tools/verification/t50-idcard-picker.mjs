@@ -31,8 +31,24 @@ await pg.addInitScript(() => {
     api.single=()=>Promise.resolve({data:r0[0]||null,error:null});
     api.then=(a,c)=>Promise.resolve({data:r0,error:null}).then(a,c);
     return api;};
-  window.sb={from:(t)=> /^staff/i.test(t)?chain(STAFF):/^students/i.test(t)?chain(STUDENTS):chain([]), rpc:()=>Promise.resolve({data:null,error:null})};
+  window.sb={from:(t)=> /^staff/i.test(t)?chain(STAFF):/^students/i.test(t)?chain(STUDENTS):chain([]),
+    /* V12.82 — the shell resolves the SIGNED-IN role from the database, and the
+       ID-card page scopes the list by that role. A stub that answers null leaves
+       the page believing it is a student, which hides the staff roll and (because
+       the empty result is cached) keeps it hidden. Answer as an admin. */
+    rpc:(n)=>Promise.resolve({data: n==='sc_current_role' ? {role:'admin',status:'active',full_name:'Admin'} : null, error:null})};
   window.SC_PROFILE={id:'u9',role:'admin',full_name:'Admin'};
+  /* V12.82 — the page is used SIGNED IN, so the fixture now says so. The shell
+     reads the session locally (net-resilience) and, with no session at all,
+     correctly sends the browser to the login page — which used to happen later
+     than this test could notice, and now happens sooner. Either way the test
+     must model a signed-in visitor, not an unconfigured one. */
+  const SESS={access_token:'a',refresh_token:'r',expires_at:Math.floor(Date.now()/1000)+3600,user:{id:'u9',email:'admin@school.test'}};
+  window.sb.auth={getUser:()=>Promise.resolve({data:{user:SESS.user},error:null}),
+    getSession:()=>Promise.resolve({data:{session:SESS},error:null}),
+    refreshSession:()=>Promise.resolve({data:{session:SESS},error:null}),
+    onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}}),
+    signOut:()=>Promise.resolve({error:null})};
 });
 
 let pass=0, fail=0;
