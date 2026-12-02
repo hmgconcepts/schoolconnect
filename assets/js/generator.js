@@ -265,6 +265,9 @@ const Generator = {
       'assets/js/pwa-install.js',
       'assets/js/analytics.js',
       'assets/js/license.js',
+      /* V12.82 — resilience layer: session-first auth, retry with backoff, the
+         single poll scheduler and the durable submit queue. */
+      'assets/js/net-resilience.js',
       'assets/js/demo.js',
       'assets/js/data-portability.js',
       'assets/js/recovery.js',
@@ -1019,6 +1022,10 @@ if (SUPABASE_URL && SUPABASE_URL !== 'YOUR_SUPABASE_URL' && !SUPABASE_URL.includ
     auth: { persistSession: true, autoRefreshToken: true }
   });
   sb = window.sb;
+  /* V12.82 — hand the client to the resilience layer as soon as it exists, so
+     every later request is covered by session-first auth, retry-with-backoff
+     and the durable submit queue. Harmless when net-resilience.js is absent. */
+  try { if (window.SCNet && SCNet.attach) SCNet.attach(sb); } catch (_) {}
   console.log('[School Connect] Connected to Supabase at', SUPABASE_URL);
 } else {
   console.warn('[School Connect] Supabase not configured or Supabase CDN unavailable. Edit assets/js/config.js with your credentials.');
@@ -1319,7 +1326,7 @@ ${Generator.bellAndBanner(cfg)}
     // includes offline.html, and the cache name embeds the build date so
     // every regenerated site invalidates stale caches.
     const logoExt = (cfg && cfg.logoExt) || 'svg';
-    const stamp = new Date().toISOString().slice(0, 10);
+    const stamp = scDay(new Date());
     return `/**
  * School Connect — Service Worker v8
  * Caches: HTML, CSS, JS, fonts, images. Offline fallback: offline.html.
@@ -1931,7 +1938,7 @@ ${(Array.isArray(cfg.modules) ? cfg.modules : []).map(m => `- ${m.replace(/_/g, 
       attendance: Array.from({ length: 20 }, (_, i) => ({
         id: 'at' + i, student_id: 's' + (i % 8),
         status: i % 5 === 0 ? 'absent' : 'present',
-        date: new Date(Date.now() - i * 864e5).toISOString().slice(0, 10)
+        date: scDay(new Date(Date.now() - i * 864e5))
       })),
       polls: [{ id: 'p1', title: 'Head Boy Election 2026', status: 'open', audience: 'all', candidates: JSON.stringify([
         { id: 'c1', name: 'Adaeze Okeke', info: 'SSS 3A', photo: '' },

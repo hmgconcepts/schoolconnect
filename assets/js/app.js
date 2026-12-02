@@ -351,22 +351,38 @@ const App = {
       this.showDashboardLoading(false);
       return;
     }
-    // Retry logic with exponential backoff for slow network
+    /* V12.82 — LOCAL SESSION FIRST, NETWORK SECOND.
+       This used to call auth.getUser() up to four times. getUser() is an HTTP
+       request to the auth service, so on a bad connection (or when the auth
+       service rate-limits the shared IP address a whole class sits behind) all
+       four attempts failed, `user` stayed null, and the portal sent a signed-in
+       learner to the login page: the "sudden logout" the school reported during
+       home prep exams. The session is already in this browser; read it there.
+       Only fall back to the network when there is no local session at all. */
     let user = null;
-    let retries = 3;
-    for (let attempt=0; attempt<=retries; attempt++) {
-      try {
-        const u = await currentSb.auth.getUser();
-        user = u && u.data && u.data.user;
-        if (user) break;
-      } catch (e) {
-        if (attempt < retries) {
-          await new Promise(r => setTimeout(r, 500 * Math.pow(2, attempt)));
-          continue;
-        }
+    try {
+      if (window.SCNet && window.SCNet.session) {
+        const r = await window.SCNet.session(currentSb);
+        user = (r && r.user) || (r && r.session && r.session.user) || null;
+        if (!user && r && r.stale) user = cached || null;   /* keep a stale-but-real session */
       }
-      if (attempt < retries && !user) {
-        await new Promise(r => setTimeout(r, 400));
+    } catch (_) {}
+    if (!user) {
+      /* no local session at all: ask the network, generously. This path is only
+         reached when the browser holds nothing, so a slow answer here is a slow
+         sign-in, not a session being thrown away. */
+      let retries = 3;
+      for (let attempt=0; attempt<=retries; attempt++) {
+        try {
+          const u = await currentSb.auth.getUser();
+          user = u && u.data && u.data.user;
+          if (user) break;
+        } catch (e) {
+          if (attempt < retries) {
+            await new Promise(r => setTimeout(r, 600 * Math.pow(2, attempt)));
+            continue;
+          }
+        }
       }
     }
     if (!user) {
@@ -386,17 +402,44 @@ const App = {
     }
 
     let role = '', status = 'active', name = '', profile = null;
+
+    /* V12.83 — WHO AM I IS NOT A QUESTION YOU ASK ONCE.
+       ------------------------------------------------------------------
+       The role came from ONE call to sc_current_role, with a profile select
+       and then `|| 'student'` behind it. On the connection this platform is
+       actually used over — a phone at home, a shared hostel line — that one
+       call is exactly the one that times out, and the result was that a
+       TEACHER was rendered as a student: their classes vanished, their prep
+       diary came up empty, and nothing on the screen said why. The page was
+       not broken; it had been told the wrong thing and believed it.
+
+       Now: ask with backoff (a timeout is not an answer), prefer the role this
+       device already proved, and if neither is available say so plainly
+       instead of impersonating a learner. */
+    const cachedRole = (() => {
+      try { return String(localStorage.getItem('sc-last-role') || '').toLowerCase(); } catch (_) { return ''; }
+    })();
+    const askRole = () => {
+      const call = () => currentSb.rpc('sc_current_role').then(r => {
+        /* a transient failure is not an empty answer — retry() must see it */
+        if (r && r.error && window.SCNet && SCNet.transient && SCNet.transient(r.error)) throw r.error;
+        return r;
+      });
+      return (window.SCNet && SCNet.retry)
+        ? SCNet.retry(call, { attempts: 4, base: 900, label: 'role' })
+        : call();
+    };
     try {
-      const rpc = await currentSb.rpc('sc_current_role');
+      const rpc = await askRole();
       if (rpc && rpc.data && !rpc.error) {
         profile = rpc.data;
-        role = String(profile.role || 'student').toLowerCase();
+        role = String(profile.role || '').toLowerCase();
         status = String(profile.status || 'active').toLowerCase();
         name = profile.full_name || user.email || 'User';
       }
     } catch (_) {}
     if (!role) {
-      for (let attempt=0; attempt<2; attempt++) {
+      for (let attempt=0; attempt<3; attempt++) {
         try {
           const { data, error } = await currentSb.from('profiles').select('full_name,email,role,status,photo_url,phone').eq('id', user.id).maybeSingle();
           if (error) throw error;
@@ -406,13 +449,19 @@ const App = {
           name = (profile && profile.full_name) || user.user_metadata?.full_name || user.email || 'User';
           break;
         } catch (err) {
-          if (attempt===0) await new Promise(r=>setTimeout(r, 600));
+          await new Promise(r=>setTimeout(r, 700 * (attempt + 1)));
         }
       }
       if (!role) {
-        role = user.user_metadata?.role || cached?.role || 'student';
+        role = String(user.user_metadata?.role || cached?.role || cachedRole || '').toLowerCase();
         status = 'active';
         name = user.user_metadata?.full_name || cached?.full_name || user.email || 'User';
+      }
+      /* Still nothing? Do NOT invent 'student'. A teacher shown a learner's
+         portal is worse than a page that says it is still connecting. */
+      if (!role) {
+        App.showReconnectPanel();
+        return;
       }
     }
     if (status === 'pending') {
@@ -516,6 +565,14 @@ const App = {
     this.showDashboardLoading(false);
     try { localStorage.setItem('sc-last-role', App.currentRole); } catch(_){}
     App._roleResolved = true;
+    /* V12.83 — TELL THE PAGE. A page that asked the database for "my classes"
+       a moment before the shell finished resolving the role was told "none",
+       and nothing ever asked again. Any page can now re-run its own loader
+       when the identity finally lands. */
+    try {
+      window.dispatchEvent(new CustomEvent('sc-role-ready', { detail: { role: App.currentRole } }));
+      document.documentElement.setAttribute('data-sc-role', App.currentRole);
+    } catch (_) {}
   },
 
   /* v15 compatibility wrapper. Now delegates to resolveAndApplyRole
@@ -1539,19 +1596,22 @@ const App = {
     }
   },
 
+  /* V12.82 — one request, not two. This used to ask the auth service who the
+     user was (a network round trip) before every single activity row. The id is
+     already known once the page has signed in; a logged activity must never
+     cost the database an extra call under load. */
   logActivity(action, entity, entityId, details) {
     const supabase = window.sb || this.sb || null;
     if (!supabase) return;
     try {
-      supabase.auth.getUser().then(({ data }) => {
-        const u = data && data.user;
-        supabase.from('activity_log').insert({
-          actor_id: u ? u.id : null,
-          actor_email: u ? u.email : entityId,
-          action, entity, entity_id: String(entityId || ''),
-          details: details || null
-        }).then(() => {}, () => {});
-      });
+      const p = window.SC_PROFILE || {};
+      const uid = p.id || (window.App && App.currentUser && App.currentUser.id) || null;
+      supabase.from('activity_log').insert({
+        actor_id: uid,
+        actor_email: p.email || entityId,
+        action, entity, entity_id: String(entityId || ''),
+        details: details || null
+      }).then(() => {}, () => {});
     } catch (_) {}
   },
 
@@ -1571,10 +1631,39 @@ const App = {
     localStorage.setItem('sc-theme', document.body.dataset.theme);
   },
 
+  /* V12.83 — the honest waiting room. Shown only when the portal genuinely
+     cannot learn who the visitor is; it retries by itself and offers a way
+     out. No learner is ever impersonated while it is up. */
+  showReconnectPanel() {
+    if (document.getElementById('sc-reconnect')) return;
+    const tries = Number(sessionStorage.getItem('sc-role-tries') || 0) + 1;
+    try { sessionStorage.setItem('sc-role-tries', String(tries)); } catch(_){}
+    const host = document.createElement('div');
+    host.id = 'sc-reconnect';
+    host.style.cssText = 'position:fixed;inset:0;z-index:2147483100;background:#f8fafc;display:flex;align-items:center;justify-content:center;padding:24px';
+    host.innerHTML = '<div style="max-width:460px;text-align:center;background:#fff;padding:38px 30px;border-radius:18px;box-shadow:0 20px 50px rgba(15,23,42,.16)">' +
+      '<div style="font-size:2.6rem">📶</div>' +
+      '<h2 style="margin:8px 0 10px;color:#0f172a">Still connecting to the school</h2>' +
+      '<p style="color:#475569;line-height:1.6">The portal has not been able to confirm who you are yet — the connection dropped before the school server answered. Nothing has been changed and nothing is lost.</p>' +
+      '<p style="color:#94a3b8;font-size:.85rem;margin-top:6px">Attempt ' + tries + ' of 3 — retrying automatically…</p>' +
+      '<div style="margin-top:18px;display:flex;gap:10px;justify-content:center;flex-wrap:wrap">' +
+      '<button class="btn btn-primary" id="sc-reconnect-now">Try again now</button>' +
+      '<a class="btn btn-outline" href="login.html">Sign in again</a></div></div>';
+    document.body.appendChild(host);
+    const again = () => { try { sessionStorage.removeItem('sc-role-tries'); } catch(_){} location.reload(); };
+    const btn = document.getElementById('sc-reconnect-now');
+    if (btn) btn.addEventListener('click', again);
+    if (tries <= 3) setTimeout(again, 6000);
+  },
+
   signOut() {
     const supabase = window.sb || this.sb || null;
-    if (!supabase) { location.href = 'login.html'; return; }
+    /* V12.83 — a sign-out is a DEVICE event, not a tab event: tell the other
+       tabs (they leave too), and drop the cached PAGES so the next person at
+       this phone cannot read the previous session's screens offline. */
+    try { if (window.SCNet && SCNet.signedOut) SCNet.signedOut(); } catch(_){}
     try { localStorage.removeItem('sc-cached-profile'); localStorage.removeItem('sc-last-role'); } catch(_){}
+    if (!supabase) { location.href = 'login.html'; return; }
     // V6.0: record the sign-out in the login audit trail before the session ends.
     try { if (window.SecurityGuard) SecurityGuard.audit('logout'); } catch(_){}
     supabase.auth.signOut().then(() => { location.href = 'login.html'; });
@@ -1982,7 +2071,7 @@ const App = {
         const ids = (l.data || []).map(x => x.student_id);
         if (ids.length) { const st = await sb.from('students').select('class').in('id', ids); classes = [...new Set((st.data || []).map(x => x.class).filter(Boolean))]; }
       }
-      let q = sb.from('exam_timetable').select('*').gte('exam_date', new Date().toISOString().slice(0, 10)).order('exam_date').order('start_time').limit(60);
+      let q = sb.from('exam_timetable').select('*').gte('exam_date', scDay(new Date())).order('exam_date').order('start_time').limit(60);
       if (classes.length) q = q.in('class', classes);
       const r = await q;
       if (r.error) { paint('<p style="color:var(--gray-500);font-size:.85rem">💤 The exam timetable appears here after a one-time database update (admin: run database/complete-schema.sql or complete-schema.sql).</p>'); return; }
@@ -2069,6 +2158,102 @@ const App = {
       esc(row.start_local || '') + ' <span class="prep-countdown">· opens in ' + this.prepLeft(at - Date.now()) + '</span></span>';
   },
 
+  /* ==================================================================
+     V12.85 (round 30, item 1) — THE TUTOR'S OWN PREP TIMETABLE, ON THE
+     TUTOR'S OWN SCREEN, CLASS BY CLASS, WITH THE ERRORS NAMED.
+     ------------------------------------------------------------------
+     The school asked for one thing: a teacher must be able to look at his
+     homepage and see, for every class he has set a prep exam for, the date, the
+     time and the length — so that a wrong duration or a wrong hour is caught by
+     him before forty learners sit a paper that closes early. He must also be
+     able to see OTHER tutors' sittings, to spot two papers in one class at the
+     same time.
+
+     The database already answers this honestly (sc_prep_teacher_timetable):
+     one call, scope 'mine' or 'all', with an `issues` array per paper. It was
+     simply never shown to the tutor — it lived on the Exam Timetable page only.
+     Nothing here invents a figure: every cell comes from that one call.
+     ================================================================== */
+  prepTTScope: 'mine',
+  prepTTIssueLabel(t) {
+    return {
+      closes_before_it_opens: 'closes before it opens',
+      closing_time_vs_length: 'closing time disagrees with the paper length',
+      under_10_minutes: 'shorter than 10 minutes',
+      over_3_hours: 'longer than 3 hours',
+      open_all_day: 'window longer than 8 hours',
+      outside_school_hours: 'starts outside school hours',
+      no_class: 'no class set',
+      not_on_timetable: 'not on the Exam Timetable yet — run “Reschedule prep exams”',
+      clashes_with_another_paper: 'overlaps another paper in the same class'
+    }[String(t)] || String(t || '').replace(/_/g, ' ');
+  },
+  async loadDashPrepTimetable(scope) {
+    const box = document.getElementById('dash-prep-timetable');
+    if (!box || !window.sb) return;
+    if (scope) this.prepTTScope = scope;
+    const mine = this.prepTTScope !== 'all';
+    const btnMine = document.getElementById('prep-tt-mine'), btnAll = document.getElementById('prep-tt-all');
+    if (btnMine) btnMine.className = 'btn btn-sm ' + (mine ? 'btn-primary' : 'btn-outline');
+    if (btnAll) btnAll.className = 'btn btn-sm ' + (mine ? 'btn-outline' : 'btn-primary');
+    box.innerHTML = '<span class="pulse">Loading your prep timetable…</span>';
+    try {
+      const r = await sb.rpc('sc_prep_teacher_timetable', { p_scope: mine ? 'mine' : 'all', p_class: '' });
+      if (r.error) {
+        box.innerHTML = '<p style="color:var(--gray-500);font-size:.85rem">Prep timetables appear after the database update (admin: run database/complete-schema.sql). '
+          + '<button class="btn btn-sm btn-outline" onclick="App.loadDashPrepTimetable(null)">🔄 Retry</button></p>';
+        return;
+      }
+      const rows = Array.isArray(r.data) ? r.data : [];
+      if (!rows.length) {
+        box.innerHTML = '<p style="color:var(--gray-500);font-size:.85rem">'
+          + (mine ? 'You have not set a prep exam yet. ' : 'No tutor has set a prep exam yet. ')
+          + 'Create one in the <a href="cbt.html">CBT Manager</a> — pick the assessment type <b>Prep exam</b>, a class, a start time and a length — and it appears here with its time and any timing problem named.</p>';
+        return;
+      }
+      const statusBadge = (s) => s === 'open'
+        ? '<span class="badge" style="background:#dcfce7;color:#166534">🟢 open</span>'
+        : s === 'closed' ? '<span class="badge" style="background:#f3f4f6;color:#4b5563">🔒 closed</span>'
+          : '<span class="badge" style="background:#dbeafe;color:#1e40af">🕒 upcoming</span>';
+      const byClass = {};
+      rows.forEach(x => { const k = String(x.class || '(no class)'); (byClass[k] = byClass[k] || []).push(x); });
+      const classes = Object.keys(byClass).sort();
+      let h = '<p style="font-size:.8rem;color:var(--gray-600);margin:0 0 8px">'
+        + (mine ? '👀 Showing <b>your</b> prep sittings' : "👀 Showing <b>every tutor's</b> prep sittings")
+        + ' · ' + rows.length + ' paper(s) · ' + classes.length + ' class(es) · times are school time'
+        + ' · <span style="color:#b45309">amber rows need a look</span>.</p>';
+      classes.forEach(cls => {
+        h += '<h4 style="margin:12px 0 6px">🏫 ' + esc(cls) + ' <small style="color:var(--gray-500);font-weight:500">· ' + byClass[cls].length + ' paper(s)</small></h4>';
+        h += '<div class="table-wrap"><table><thead><tr><th>Date</th><th>Start – End</th><th>Length</th><th>Paper</th>'
+          + (mine ? '' : '<th>Tutor</th>') + '<th>Venue</th><th>Status</th><th>Timing check</th><th></th></tr></thead><tbody>';
+        byClass[cls].forEach(x => {
+          const issues = Array.isArray(x.issues) ? x.issues : [];
+          const warn = issues.length > 0;
+          h += '<tr' + (warn ? ' style="background:#fffbeb"' : '') + '>'
+            + '<td><b>' + esc(x.exam_date || '—') + '</b></td>'
+            + '<td>' + (x.start_time ? '<b>' + esc(x.start_time) + '</b>–' + esc(x.end_time || '') : '<span style="color:#b91c1c">no time set</span>') + '</td>'
+            + '<td>' + (Number(x.duration_min || 0) || '—') + ' min</td>'
+            + '<td><b>' + esc(x.title || x.subject || 'Prep exam') + '</b><br><small>' + esc(x.subject || '') + (x.code ? ' · code ' + esc(x.code) : '') + '</small></td>'
+            + (mine ? '' : '<td>' + esc(x.teacher_name || '—') + (x.mine ? ' <small style="color:#7c3aed">(you)</small>' : '') + '</td>')
+            + '<td>' + esc(x.venue || '—') + '</td>'
+            + '<td>' + statusBadge(x.status) + '</td>'
+            + '<td>' + (warn
+              ? issues.map(t => '<div style="color:#b45309;font-size:.78rem">⚠ ' + esc(this.prepTTIssueLabel(t)) + '</div>').join('')
+              : '<span style="color:#15803d;font-size:.78rem">✅ consistent</span>') + '</td>'
+            + '<td>' + (x.code ? '<a class="btn btn-sm btn-outline" href="cbt.html" title="Open the CBT Manager to correct it">Fix</a>' : '') + '</td>'
+            + '</tr>';
+        });
+        h += '</tbody></table></div>';
+      });
+      h += '<p style="font-size:.78rem;color:var(--gray-500);margin:8px 0 0">Every row is one call to the database '
+        + '(<code>sc_prep_teacher_timetable</code>), so this card cannot disagree with the Exam Timetable page. '
+        + 'A paper that opens on the learner\'s phone at a different time than it is shown here will say so under “Timing check”.</p>';
+      box.innerHTML = h;
+    } catch (e) {
+      box.innerHTML = '<p style="color:var(--gray-500);font-size:.85rem">Could not load the prep timetable. '
+        + '<button class="btn btn-sm btn-outline" onclick="App.loadDashPrepTimetable(null)">🔄 Retry</button></p>';
+    }
+  },
   async loadDashPrepExams() {
     const boxes = [...document.querySelectorAll('[id="dash-prep-exams"],[id="dash-prep-exams-student"]')];
     const paint = (html) => boxes.forEach(b => { b.innerHTML = html; });
@@ -2316,6 +2501,11 @@ const App = {
           try { App.loadDashPrepExams(); } catch (e) {}
           try { App.loadDashFees(); } catch (e) {}
           try { App.loadDashMyPay(); } catch (e) {}
+          /* V12.85 (round 30, item 1): the tutor's own prep timetable, class by
+             class, with every timing problem named — and a one-click switch to
+             every tutor's sittings. The container is staff-only, so this call is
+             a no-op for learners and parents. */
+          try { App.loadDashPrepTimetable(null); } catch (e) {}
           try { App.loadDashProducts(); } catch (e) {}
           /* V7.8 #3 EDUCATOR DIGEST: "Action needed today" strip — pending
              account approvals, unresolved complaints, pending leave requests,
