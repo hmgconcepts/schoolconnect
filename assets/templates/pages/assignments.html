@@ -650,6 +650,7 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
 </div>
 <script src="assets/vendor/supabase-js-2.58.0.js"></script>
 <script src="assets/vendor/chart.umd.js"></script>
+<script src="assets/js/net-resilience.js"></script>
 <script src="assets/js/config.js"></script>
 <script src="assets/js/license.js"></script>
 <script src="assets/js/demo.js"></script>
@@ -673,9 +674,9 @@ body:not([data-role-ready="1"]) .app-nav a[data-role-allow]{visibility:visible!i
 <script src="assets/js/analytics.js"></script>
 <script src="assets/js/app.js"></script>
 <script>
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(reg => { Notifications.init(sb, reg); Voting.init(sb); });
-  else { Notifications.init(sb); Voting.init(sb); }
-  PWAInstall.init();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(reg => { if (window.Notifications && Notifications.init) Notifications.init(sb, reg); if (window.Voting && Voting.init) Voting.init(sb); });
+  else { if (window.Notifications && Notifications.init) Notifications.init(sb); if (window.Voting && Voting.init) Voting.init(sb); }
+  try { if (typeof PWAInstall !== 'undefined' && PWAInstall.init) if (window.PWAInstall && PWAInstall.init) PWAInstall.init(); } catch (e) { console.warn('PWAInstall.init skipped', e && e.message); }
   if (window.Super) Super.init(sb, window.SCHOOL);
   if (window.Enterprise) Enterprise.init(sb);
   if (window.CRUD) CRUD.init(sb);
@@ -1013,7 +1014,7 @@ const AP={
       '<p style="font-size:.85rem;color:var(--gray-600)">For paper/physical homework: give it a short title, save, and the scoring sheet opens immediately with the full class register.</p>'+
       '<div class="form-group"><label>Title *</label><input class="form-input" id="qa-title" placeholder="e.g. Essay: My last holiday · Exercise 4.2"></div>'+
       '<div class="grid grid-2"><div class="form-group"><label>Kind</label><select class="form-select" id="qa-kind"><option>Written homework</option><option>Class exercise</option><option>Project</option><option>Practical</option><option>Presentation</option><option>Group work</option><option>Reading task</option></select></div>'+
-      '<div class="form-group"><label>Given on</label><input class="form-input" id="qa-date" type="date" value="'+new Date().toISOString().slice(0,10)+'"></div></div>',
+      '<div class="form-group"><label>Given on</label><input class="form-input" id="qa-date" type="date" value="'+scDay(new Date())+'"></div></div>',
       '<button class="btn btn-outline" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="AP.quickSave()">💾 Save & open scoring sheet</button>');
   },
   async quickSave(){
