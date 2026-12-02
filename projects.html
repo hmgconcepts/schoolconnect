@@ -198,7 +198,7 @@
   }
 
   loadProjects();
-  if (typeof PWAInstall !== 'undefined') PWAInstall.init();
+  if (window.PWAInstall && PWAInstall.init) if (window.PWAInstall && PWAInstall.init) PWAInstall.init();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
 <script src="assets/js/theme-manager.js"></script>

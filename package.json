@@ -14,7 +14,7 @@
     "test:builds": "node tools/test-generator-build.js"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "0.3.10",
+    "@electric-sql/pglite": "^0.3.16",
     "jsdom": "^26.1.0",
     "jszip": "3.10.1"
   },
