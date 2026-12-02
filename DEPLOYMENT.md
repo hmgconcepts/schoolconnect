@@ -1,6 +1,6 @@
 # School Connect — Deployment Guide
 
-**Version 12.81 · 20 November 2026**
+**Version 12.86 · 8 November 2026**
 
 This guide takes a school from "nothing" to "a live, branded school platform with its own data" using **only free tools**. Follow it in order. Every step states exactly what to click or paste, what you should see when it worked, and what to do when it did not.
 
@@ -305,7 +305,185 @@ A single school of 1,000 learners fits comfortably inside the free tiers.
 
 ---
 
-## 15. What is new in V12.81, and the five checks that prove it installed
+## 15. V12.87 — the five reports, and where each one really came from
+
+**This round changes nothing in the database.** You may still paste
+`database/complete-schema.sql` once if you like (its closing row now reads
+`V12.87 ok`), but nothing depends on it: no new table, no new column, no new key,
+no new service, no new cost.
+
+### Step 1 — upload
+
+Upload the ZIP over the existing site the way you always do. Then **wait for the
+service worker to change**: the cache name is
+`sc-builder-v12.87-20261108-1`. If a device still looks old, close its tab and
+open it again — do not clear site data, nothing is lost.
+
+| Check | What you should see |
+|---|---|
+| Any page, however slow the network | never stuck on "Loading…" because one library is late |
+| `school-fees.html` | no paragraphs of source code anywhere on the page |
+
+### Step 2 — the class fee panel (report 1)
+
+*Fees → Class Fee Structure.* Class, Term and Session are filled on load and the
+current period is already chosen. Change the class and press **Show this class**.
+
+*Success:* two bills (returning / new learner) **and** every learner in that
+class listed with the bill that learner will receive.
+
+| If you see | It means | Do this |
+|---|---|---|
+| "not connected to a database" | keys missing in `assets/js/config.js` | §1 |
+| empty Class list | no classes in *Academics → Classes* | add one class, reload |
+| empty Term/Session | `academic_periods` empty | *Settings → Academic periods* |
+
+### Step 3 — the two domains (reports 3 and 4)
+
+*Academics → ⭐ Affective Domain.* The whole-class panel is at the top. Choose
+the class, then fill every learner on one screen, then **💾 Save all**.
+The toast tells you how many rows were **read back from the database**.
+Press **👁 Preview for the whole class**.
+
+*Success:* the preview lists every learner, an average and a band, and marks any
+cell that differs from what is stored. Repeat on 🏃 **Psychomotor Domain**.
+
+### Step 4 — transcripts, rubrics, flyer (report 2)
+
+| Page | Do this | Success looks like |
+|---|---|---|
+| Academic Transcripts | open a row → **🎓 Print transcript** | a letterheaded sheet with admission number and signatures |
+| Grading Rubrics | open a row → **📐 Print marking sheet** | criteria down, levels across |
+| Marketing flyer | change a heading, reload | the heading is still there; **Save this design** stores it |
+
+If a learner's email is linked to a portal account, the transcript is now
+addressed to that learner. If it is not, it stays with the office — the school is
+never told a document was delivered when it was not.
+
+### Step 5 — the bell (report 5)
+
+Post an announcement as staff; sign in as a learner; open the bell. The
+announcement appears, badged, with 📢 (or 📌 when pinned). After it is opened it
+stops appearing on that device. The poll never runs while the tab is hidden and
+never during a CBT sitting.
+
+### What this round did not change
+
+The schema is byte-for-byte the same size (999,951 of 1,000,000 bytes); no
+feature was removed; nothing needs a paid tier of Supabase, Vercel or Netlify.
+`RELEASE-v12.87.md` §6 lists the two trade-offs in plain words.
+
+---
+
+## 15a. V12.86 — two price lists, an honest repair, a paper nothing can take away
+
+**This round changes the database.** Do §2 (paste the whole `database/complete-schema.sql` once) and then
+upload the ZIP. Nothing else changes: no new key, no new hosting setting, no new paid service.
+
+### The four things to do after the paste, in this order
+
+1. **Wait for the confirmation row.** The last result of the script must read `V12.86 inserted`. If you see a
+   red error instead, stop and read `RELEASE-v12.86.md` §11 — the file is 999,951 bytes of a 1,000,000-byte
+   limit and a truncated paste is the usual cause.
+2. **Publish both prices for a class.** *Fees → Class Fee Structure → + Add new*: choose the class, the arm,
+   the term, then **Who this price is for = returning**, and enter the term bill. Save. Press **+ Add new**
+   again with **new** if your new intake pays a different class bill.
+3. **Add the new-learner fees.** *Fees → **New and returning learners*** → pick the class → add each item
+   (Admission, Uniform, Books, ID card …) with **Who pays it = New learners only**. The panel immediately
+   shows the returning bill and the new bill side by side. *This step is what ends the false "overpayment"
+   reports — do it before you repair anything.*
+4. **Repair, then check.** *Fees → Raise invoices for this term* → **🩹 Repair stored receipt totals** →
+   **🩺 Fee Doctor → 🔍 Check only** → read every row → **🩹 Fix everything fixable** → press it a second
+   time. The second press must report **zero** for every fixable row.
+
+### What you should see when each step worked
+
+| Step | Success looks like | If it does not |
+|---|---|---|
+| 1 | `V12.86 inserted` in the results grid | the paste was cut short — re-copy the whole file |
+| 2 | two rows for the same class/term, one badged *returning*, one *new* | the database was not updated (the old key allows one row only) |
+| 3 | *Returning learner bill: ₦28,100 · New learner bill: ₦38,100* | the extra was saved with the wrong class/term — delete and re-add |
+| 4 | the Fee Doctor banner says *Everything fixable is now zero* | leave the row open, send us the screenshot: it is a real finding, not a message to live with |
+
+### What changed for the people who use it
+
+* **New vs returning** is now a real billing distinction, not a note in a register.
+* **The affective domain remembers.** A tutor fills it once, saves, reopens, and sees the same numbers.
+* **A phone call cannot take a paper away** — the clock pauses, the minutes are handed back, and nothing is
+  ever submitted while the candidate is not in front of the screen.
+* **Every Fee Doctor finding has a button**, and pressing it twice cannot re-raise what it fixed.
+
+---
+
+## 15. What is new in V12.83 (upload only — no database step)
+
+V12.83 fixes four things that were never reported as bugs because each one looked
+like something else. **There is no SQL to run this round**: `complete-schema.sql` is
+byte-identical to V12.82.
+
+| The school says… | What it was | Check it yourself |
+|---|---|---|
+| "last night's register went in under yesterday" | the calendar day was computed in **UTC** in 103 places | mark a register between 00:00 and 01:00 — the date is the school's day |
+| "it signs us out for no reason" | every tab refreshed the **same** token; the second spent one already rotated | open two tabs, watch one refresh in the network panel, stay signed in |
+| "my classes are empty, it says I am offline" | a failed "who am I" call **invented the role `student`** | drop the network for 5 s while a page loads — a teacher still sees their classes |
+| "the page reloads while I type" / "somebody else's dashboard opened here" | first-visit reload, and a sign-out that left cached pages behind | sign out in one tab — the other leaves too, and the cached pages are gone |
+
+Design notes and the full evidence: [`RELEASE-v12.83.md`](RELEASE-v12.83.md).
+After the upload, hard-reload once (the service worker cache name changed to
+`v12.83`), and confirm on a phone at home — not only inside the school — that two tabs
+stay signed in together.
+
+---
+
+## 15b. What is new in V12.82, and the six checks that prove it installed
+
+If you are upgrading from V12.81 the procedure is the same four steps as §4 —
+back up, run `database/complete-schema.sql` once, upload the files, hard-reload.
+Then do the **five-minute dashboard checklist** in
+[`EXAM-WEEK-LOAD-PLAYBOOK.md`](EXAM-WEEK-LOAD-PLAYBOOK.md) §3 — *raise the two Auth
+rate limits first*; that is the change that stops "some students cannot log in" on
+home data.
+
+After the pack has run you should see this line among the results:
+
+```
+V12.82 installed — every tutor sees every prep timetable, the bell costs one count instead of three queries, and the disk-IO doctor names the table that is doing the writing
+```
+
+Then confirm each of these on the live site:
+
+1. **A tutor reads their own prep diary.** Exam Timetable → **🧑‍🏫 Prep sittings by
+   tutor** (staff only). It lists the signed-in tutor's prep papers with class, day,
+   `10:00–10:45`, **45 min**, venue and how many learners have sat.
+2. **And everybody else's, in one click.** Press **All tutors** — the same list opens
+   grouped by tutor name, in date order, across every tutor in the school.
+3. **The faults are named.** Create a prep exam with a closing time that disagrees with
+   its length (45 minutes, but closes three hours later) and reload the card: its row is
+   tinted amber and says *"closing time disagrees with the length"*. Two prep papers on
+   the same class at the same time say *"clashes with another paper"* on **both** rows.
+4. **The bell is one query, not three.** Open Platform Health, then any portal page: the
+   network panel shows one `POST /rest/v1/rpc/sc_poll_bundle` about every two minutes per
+   tab, instead of a 50-row `GET /notifications` plus `/auth/v1/user` plus
+   `sc_message_unread` every 30 seconds. Hidden tabs send nothing.
+5. **A bad line no longer signs anybody out.** Throttle a phone to offline in DevTools
+   while signed in: you stay signed in, a banner says the work is saved on the device,
+   and when you go back online the queued traffic is sent without a reload.
+6. **The disk-IO doctor.** Platform Health → **🩺 Load & Disk IO → ↻ Read the report**:
+   database size, top-written tables, tables read without an index, bloat, and the
+   **🧹 Prune old notices** button with it.
+
+**Rolling back.** Restore the backup taken in step 1 and redeploy the previous ZIP.
+V12.82 adds four functions (`sc_poll_bundle`, `sc_prep_teacher_timetable`,
+`sc_io_report`, `sc_prune_noise`), one index, and drops **two duplicate** indexes on
+`cbt_results`; no table and no column changes, so a file-only rollback is safe for readers.
+
+> **Schema budget: 998,213 B of 1,000,000 (1,787 B of room).** Headroom had fallen to
+> 1,462 B. `tools/build-complete-schema.py` gained four proven reclaim rules this round
+> (one install-marker row per key, repeated `enable row level security`, the reload
+> signal written two ways, and grants already covered by a later grant). The verifier
+> still proves the built file is **object-identical** to `complete-schema.raw.sql`.
+
+## 15c. What was new in V12.81
 
 If you are upgrading from V12.79 the procedure is the same four steps as §4 —
 back up, run `database/complete-schema.sql` once, upload the files, hard-reload.
@@ -350,12 +528,7 @@ ZIP. V12.81 adds one column (`school_settings.school_timezone`, defaulted), two
 functions and one trigger, and changes the bodies of six others; nothing is
 dropped, so a file-only rollback is safe for readers.
 
-> **Note for the next release (schema budget).** The pack is 998,538 bytes
-> against Supabase's 1,000,000-byte limit for a pasted script — about 1.3 KB of
-> room. The next round must reclaim space from older, superseded narrative
-> before adding objects.
-
-## 15b. What was new in V12.79
+## 15d. What was new in V12.79
 
 If you are upgrading from V12.77 the procedure is the same four steps as §4 —
 back up, run `database/complete-schema.sql` once, upload the files, hard-reload.
@@ -409,3 +582,161 @@ The whole release costs nothing to run: no AI API is called anywhere (the
 client-hardening audit prints `No paid AI API dependency introduced`), the
 database pack stays inside the Supabase free-tier 500 MB allowance, and the only
 network calls the browser makes are to your own Supabase project.
+
+---
+
+## Section 15 — V12.84 upgrade (the right bill, and the paper you keep)
+
+**Database change: yes.** This round changes the fee resolver and the payloads the
+fee screens read. The client files change with it; deploy both together or the
+Fees page will keep describing the old verdicts.
+
+### 1. What you must do (in order)
+
+1. **Back up** — Supabase → *Database* → *Backups*, or
+   `pg_dump "$DATABASE_URL" > backup-before-v12.84.sql`.
+2. Paste **`database/complete-schema.sql`** (968,321 B) into the Supabase SQL
+   editor and run it. It is idempotent: running it twice is safe, and the pack
+   has been proven object-identical to the raw cumulative schema
+   (`node tools/verify-complete-schema.mjs` → `ALL PASS`).
+3. Upload the client files as usual — `sw.js` carries the new cache name
+   `sc-builder-v12.84-20261130-1`, so phones pick the new shell on their next
+   visit. No "clear site data" is required.
+4. **Nothing else.** No new table, no new cron, no new API key, no paid service.
+   The round *shrank* the schema (superseded function bodies dropped) before it
+   added to it.
+
+### 2. What the bursar will notice (and should be told)
+
+| Situation | Before V12.84 | From V12.84 |
+|---|---|---|
+| Price list published **per arm**, learner has **no arm** | charged *another arm's* figure, silently | **"Arm not set — choose the arm"**, both priced arms listed, **nothing charged** |
+| Arm written **into the class name** (`JSS 1A`) | charged **₦0**, reported as "no structure" | matched to JSS 1 · arm A, and the note says the arm came from the class name |
+| **This term** never published, an older term exists | charged the **older term's** figure | **"No bill for <term>"**, nothing charged; the older figure is offered as an *option* that must be confirmed, then recorded as a hand-set total |
+| A figure was **set by hand** | reported as if it came from the price list | reported as **override**, with the note saying who decided it |
+
+Nothing above changes a figure that was already correct. Run the Fees page for
+one class before and after if you want to see it: the numbers that agree today
+will still agree, and the ones that disagreed will now say why.
+
+### 3. What the exam officer will notice
+
+* A candidate whose **phone rings** during a home paper keeps their paper: the
+  clock pauses, the time is handed back, and the interruption is recorded on the
+  attempt (`interruptions`, `interruption_ms`, `interruption_log`, `paused_clock`).
+* When time is up the candidate sees **"Time is up — send my answers"** and presses
+  Send (two-minute grace on an attended page). **Being on a call never sends it.**
+* A second tab of the same paper is refused, with an explicit **"Continue in this
+  tab"** button — no more two attempts in one sitting.
+* A paper is timed by the **school's clock**; a phone with a wrong clock no longer
+  closes early.
+
+### 4. Verify the deployment
+
+```bash
+node tools/verification/t62-class-fee-truth.mjs               # 43/0
+node tools/verification/t63-interruption-not-submission.mjs   # 23/0
+node tools/verification/t64-sitting-guards.mjs                # 14/0
+node tools/verify-complete-schema.mjs                         # ALL PASS
+```
+
+Then, on the live site: **💳 Class Fee Structure** → confirm every per-arm class
+has the arm set on its learners (or publish one whole-class bill with the arm
+blank). That single check removes the only remaining way to see an "Arm not set"
+warning.
+
+**Rolling back.** Restore the backup from step 1 and redeploy the previous ZIP.
+V12.84 replaces function bodies and adds payload keys only — it changes no column
+type and drops no data — so a file-only rollback is safe for readers; the
+database rollback needs the backup.
+
+### Free-tier notes (unchanged)
+
+No AI API, no paid service, no extra cron. The schema stays inside Supabase's
+1,000,000-byte pasted-script limit with ~31 KB of headroom, and the fee resolver
+answers from tables the platform already reads.
+
+---
+
+## Section 16 — V12.85 upgrade (the bill that cannot move by itself, and the button that shows its plan)
+
+**Database change: yes — and this one is important enough to read before you run it.**
+**Client change: yes** (dashboard card, CBT manager preview, exam page network handling).
+
+### 1. What you must do, in order
+
+1. **Back up first.**
+   * Supabase → *Database* → *Backups* is **not available on the free plan**; use
+     `pg_dump "$DATABASE_URL" > backup-before-v12.85.sql`, or
+     *Database → Data* → download each table, or the app's own **Data export** page.
+2. Paste **`database/complete-schema.sql`** (982,250 B) into the Supabase SQL editor and run it.
+   It is idempotent — running it twice is safe — and has been proven object-identical to the raw
+   cumulative schema (`node tools/verify-complete-schema.mjs` → `ALL PASS`).
+3. Upload the client files, including `sw.js` (cache name **`sc-builder-v12.85-20261108-1`**).
+4. **One check, once — please do not skip it.** Open **💳 Class Fee Structure** and look down the
+   **Total** column. On any upgrade before this one, a total you had typed could have been replaced
+   by the sum of its components (for example ₦35,100 → ₦27,000). From V12.85 that can no longer
+   happen, but a figure already overwritten stays overwritten until you type it back. Every class
+   whose Total does not match what you published should be corrected here, once.
+5. Tell the bursars and the exam officer what is new (§2 and §3 below).
+
+Nothing else: no new table, no new cron, no new API key, no paid service, no AI API.
+
+### 2. What the bursar will notice (and should be told)
+
+| Situation | Before V12.85 | From V12.85 |
+|---|---|---|
+| An invoice (or a hand-set total) recorded **before** the current price list | it won, silently — the screen quoted ₦17,100 while the class price list said ₦35,100 | the **newest price list is the bill**; the older figure is shown as **"superseded"** with its amount, date and source, on the same line as the bill |
+| A price list published **after** a hand-set total | same problem | price list wins, and the note says so |
+| A hand-set total that is genuinely newer than the price list | reported as `override` | unchanged — it still wins, because it is newer |
+| A receipt that was healed to the published bill | labelled *"✏️ Personal total set by the bursar"* | labelled as the **class price list**, because it no longer differs from it |
+| You publish a total while the components add up to something else | the total was **replaced by the component sum on the next schema run** | your total is kept exactly as typed; the components keep their own figures; editing a component still recomputes the total |
+
+### 3. What the exam officer and the tutors will notice
+
+* **Each tutor's dashboard now carries his own prep timetable**, class by class, with a
+  `🙋 My prep timetable` / `👥 All tutors' prep exams` switch, and a **Timing check** column that names
+  the problem in words — *closing time disagrees with the paper length*, *not on the Exam Timetable yet*,
+  *overlaps another paper in the same class*. Nothing to set up: it reads the same source as the
+  Exam Timetable page.
+* **"Reschedule prep exams" now opens a preview.** It shows, per prep paper, what it *would* do
+  (add / rewrite / remove / already in sync), the row today and the row afterwards, and exactly which
+  fields change (`start 19:30 → 08:00`, `venue Main Hall → Hall B`). **Nothing is written until the
+  confirm button is pressed**, and the plan is recomputed at that moment.
+* **A dropped connection no longer threatens a paper.** The candidate sees *"You are offline — your
+  answers are being saved on this device"*; on reconnect the page asks the **database** for the school
+  clock and the time left, and corrects the countdown. If the paper closed while the signal was away,
+  the candidate is given the same **"Time is up — send my answers"** door — it is never submitted for them.
+
+### 4. Verify the deployment
+
+```bash
+node tools/verification/t65-bill-newer-than-history.mjs         # 19/0
+node tools/verification/t66-reschedule-preview.mjs              # 27/0
+node tools/verification/t67-network-resume.mjs                  # 23/0
+node tools/verification/tmp-rerun-live.mjs                      # 17/0  (35,100 → 35,100 across re-runs)
+node tools/verification/tmp-cbt-remap.mjs                       #  9/0
+node tools/verify-complete-schema.mjs                           # ALL PASS
+```
+
+Then on the live site, three clicks:
+
+1. **💳 Class Fee Structure** → every class's **Total** is the figure the school publishes.
+2. **Dashboard, signed in as a tutor** → the *Prep exam timetable* card lists your papers by class and
+   says whether each one is consistent.
+3. **CBT Manager → Reschedule prep exams** → a preview appears and the timetable does **not** change
+   until you confirm.
+
+### 5. Rolling back
+
+Restore the backup from step 1 and redeploy the previous ZIP. V12.85 replaces function bodies, adds two
+payload keys (`superseded`, `structure_updated_at`) and adds one defaulted parameter
+(`sc_prep_sync_all(p_dry_run boolean default false)`); it changes no column type and drops no data, so a
+file-only rollback is safe for readers — the database rollback needs the backup.
+
+### 6. Free-tier notes (unchanged, and now written down in figures)
+
+No AI API, no paid service, no extra cron, no Edge Function. The pasted schema is **982,250 B** of
+Supabase's 1,000,000-byte limit (~17 KB of headroom, and the builder still removes superseded function
+bodies before it adds). The full arithmetic — 500 MB database, 5 GB egress, 1 GB storage, the 7-day pause,
+and the honest note that **Vercel Hobby is for non-commercial use** — is in **`FREE-TIER-BUDGET.md`**.

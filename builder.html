@@ -315,6 +315,7 @@
 
 <script src="assets/vendor/supabase-js-2.58.0.js"></script>
 <script src="assets/vendor/jszip.min.js"></script>
+<script src="assets/js/net-resilience.js"></script>
 <script src="assets/js/config.js"></script>
 <script src="assets/js/license.js"></script>
 <script src="assets/js/demo.js"></script>
@@ -328,7 +329,7 @@
 <script>
   // === Bind the wizard FIRST so navigation works even if a later render throws ===
   try { Wizard.init(); } catch (err) { console.error('[builder] Wizard.init failed:', err); }
-  try { if (typeof PWAInstall !== 'undefined') PWAInstall.init(); } catch (e) {}
+  try { if (window.PWAInstall && PWAInstall.init) if (window.PWAInstall && PWAInstall.init) PWAInstall.init(); } catch (e) {}
   try { if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{}); } catch (e) {}
 
   // Render theme grid (guarded — a failure here must never break navigation)
